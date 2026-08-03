@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trip Shared Wallet 💰</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <h1>ทริปเที่ยว Shared Wallet 🏖️</h1>
+
+    <div class="card">
+        <h3>1. การเชื่อมต่อกระเป๋า MetaMask</h3>
+        <button id="connectWalletBtn">เชื่อมต่อ MetaMask</button>
+        <p>กระเป๋าของคุณ: <span id="walletAddress">ยังไม่ได้เชื่อมต่อ</span></p>
+    </div>
+
+    <div class="card">
+        <h3>2. ข้อมูลกองกลาง</h3>
+        <p>จำนวนสมาชิกทั้งหมด: <span id="totalMembers">0</span> คน</p>
+        <p>ยอดเงินกองกลาง: <span id="totalBalance">0</span> ETH</p>
+        <button id="refreshDataBtn" disabled>รีเฟรชข้อมูล</button>
+    </div>
+
+    <div class="card">
+        <h3>3. ฝากเงินเข้ากองกลาง 💸</h3>
+        <input type="number" id="depositAmount" placeholder="จำนวนเงิน (ETH)" step="0.001">
+        <button id="depositBtn" disabled>ฝากเงิน</button>
+        <p id="depositStatus" style="font-weight: bold; margin-top: 10px;"></p>
+    </div>
+
+    <div class="card">
+        <h3>4. ขอเบิกเงินกองกลาง 📝</h3>
+        <input type="text" id="proposalDesc" placeholder="เหตุผล (เช่น จ่ายค่าที่พัก)" style="width: 200px;"><br><br>
+        <input type="number" id="proposalAmount" placeholder="จำนวนเงิน (ETH)" step="0.001"><br><br>
+        <input type="text" id="proposalRecipient" placeholder="Address ผู้รับเงิน (0x...)" style="width: 300px;"><br><br>
+        <button id="createProposalBtn" disabled>สร้างคำขอเบิกเงิน</button>
+        <p id="proposalStatus" style="font-weight: bold; margin-top: 10px;"></p>
+    </div>
+
+    <div class="card">
+        <h3>5. กระดานโหวตคำขอเบิกเงิน 🗳️</h3>
+        <button id="loadProposalsBtn" disabled>โหลดข้อมูลคำขอทั้งหมด</button>
+        <div id="proposalList" style="margin-top: 15px; display: flex; flex-direction: column; gap: 10px;">
+        </div>
+    </div>
+
+    <script>
+        const contractAddress = "0xE79F516a7D305D0AF719Deb6E903937156438Bb0";
+
+        const contractABI = [
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "_proposalId",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "approveProposal",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "_proposalId",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "cancelProposal",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "string",
+                        "name": "_description",
+                        "type": "string"
+                    },
+                    {
+                        "internalType": "uint256",
+                        "name": "_amount",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "address payable",
+                        "name": "_recipient",
+                        "type": "address"
+                    }
+                ],
+                "name": "createProposal",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "deposit",
+                "outputs": [],
+                "stateMutability": "payable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "_proposalId",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "string",
+                        "name": "_newDescription",
+                        "type": "string"
+                    },
+                    {
+                        "internalType": "uint256",
+                        "name": "_newAmount",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "editProposal",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "_proposalId",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "executeProposal",
+                "outputs": [],
+                "stateMutability": "nonpayable",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "address",
+                        "name": "",
+                        "type": "address"
+                    }
+                ],
+                "name": "balances",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "_proposalId",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "address",
+                        "name": "_member",
+                        "type": "address"
+                    }
+                ],
+                "name": "checkVoteStatus",
+                "outputs": [
+                    {
+                        "internalType": "bool",
+                        "name": "",
+                        "type": "bool"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "getAllMembers",
+                "outputs": [
+                    {
+                        "internalType": "address[]",
+                        "name": "",
+                        "type": "address[]"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "getWalletBalance",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "address",
+                        "name": "",
+                        "type": "address"
+                    }
+                ],
+                "name": "isMember",
+                "outputs": [
+                    {
+                        "internalType": "bool",
+                        "name": "",
+                        "type": "bool"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "memberList",
+                "outputs": [
+                    {
+                        "internalType": "address",
+                        "name": "",
+                        "type": "address"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "proposalCount",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "name": "proposals",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "id",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "address payable",
+                        "name": "recipient",
+                        "type": "address"
+                    },
+                    {
+                        "internalType": "string",
+                        "name": "description",
+                        "type": "string"
+                    },
+                    {
+                        "internalType": "uint256",
+                        "name": "amount",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "uint256",
+                        "name": "timestamp",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "uint256",
+                        "name": "approvalCount",
+                        "type": "uint256"
+                    },
+                    {
+                        "internalType": "bool",
+                        "name": "executed",
+                        "type": "bool"
+                    },
+                    {
+                        "internalType": "bool",
+                        "name": "canceled",
+                        "type": "bool"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "totalBalance",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            },
+            {
+                "inputs": [],
+                "name": "totalMembers",
+                "outputs": [
+                    {
+                        "internalType": "uint256",
+                        "name": "",
+                        "type": "uint256"
+                    }
+                ],
+                "stateMutability": "view",
+                "type": "function"
+            }
+        ];
+
+        let provider;
+        let signer;
+        let contract;
+
+        document.getElementById("connectWalletBtn").addEventListener("click", async () => {
+            if (window.ethereum) {
+                try {
+                    await window.ethereum.request({ method: "eth_requestAccounts" });
+                    provider = new ethers.providers.Web3Provider(window.ethereum);
+                    signer = provider.getSigner();
+                    contract = new ethers.Contract(contractAddress, contractABI, signer);
+                    
+                    const address = await signer.getAddress();
+                    document.getElementById("walletAddress").innerText = address;
+                    
+                    document.getElementById("refreshDataBtn").disabled = false;
+                    document.getElementById("depositBtn").disabled = false;
+                    document.getElementById("createProposalBtn").disabled = false;
+                    document.getElementById("loadProposalsBtn").disabled = false;
+
+                    alert("เชื่อมต่อ MetaMask สำเร็จ! 🚀");
+                    fetchContractData();
+                } catch (error) {
+                    console.error(error);
+                    alert("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+                }
+            } else {
+                alert("กรุณาติดตั้ง MetaMask Extension ก่อนนะคะ!");
+            }
+        });
+
+        async function fetchContractData() {
+            if (!contract) return;
+            try {
+                const members = await contract.totalMembers();
+                document.getElementById("totalMembers").innerText = members.toString();
+
+                const balanceWei = await contract.totalBalance();
+                const balanceEth = ethers.utils.formatEther(balanceWei);
+                document.getElementById("totalBalance").innerText = balanceEth;
+            } catch (error) {
+                console.error("ดึงข้อมูลไม่สำเร็จ:", error);
+            }
+        }
+
+        document.getElementById("depositBtn").addEventListener("click", async () => {
+            if (!contract) return;
+
+            const amountInput = document.getElementById("depositAmount").value;
+            const statusText = document.getElementById("depositStatus");
+
+            if (!amountInput || amountInput <= 0) {
+                alert("กรุณาระบุจำนวนเงินที่มากกว่า 0 ETH ค่ะ");
+                return;
+            }
+
+            try {
+                statusText.innerText = "กำลังดำเนินการ... กรุณายืนยันใน MetaMask ⏳";
+                statusText.style.color = "orange";
+
+                const amountInWei = ethers.utils.parseEther(amountInput);
+                const tx = await contract.deposit({ value: amountInWei });
+
+                statusText.innerText = "กำลังรอการยืนยันบล็อกเชน (Mining)... ⛏️";
+                await tx.wait();
+
+                statusText.innerText = "ฝากเงินสำเร็จแล้ว! 🎉";
+                statusText.style.color = "green";
+                document.getElementById("depositAmount").value = "";
+                
+                fetchContractData();
+            } catch (error) {
+                console.error("การฝากเงินล้มเหลว:", error);
+                statusText.innerText = "เกิดข้อผิดพลาด หรือคุณกดยกเลิก ❌";
+                statusText.style.color = "red";
+            }
+        });
+
+        document.getElementById("createProposalBtn").addEventListener("click", async () => {
+            if (!contract) return;
+
+            const desc = document.getElementById("proposalDesc").value;
+            const amountInput = document.getElementById("proposalAmount").value;
+            const recipient = document.getElementById("proposalRecipient").value;
+            const statusText = document.getElementById("proposalStatus");
+
+            if (!desc || !amountInput || !recipient) {
+                alert("กรุณากรอกข้อมูลให้ครบถ้วนทุกช่องค่ะ");
+                return;
+            }
+
+            try {
+                statusText.innerText = "กำลังสร้างคำขอ... กรุณายืนยันใน MetaMask ⏳";
+                statusText.style.color = "orange";
+
+                const amountInWei = ethers.utils.parseEther(amountInput);
+                const tx = await contract.createProposal(desc, amountInWei, recipient);
+
+                statusText.innerText = "กำลังรอการยืนยันบล็อกเชน (Mining)... ⛏️";
+                await tx.wait();
+
+                statusText.innerText = "สร้างคำขอเบิกเงินสำเร็จแล้ว! 🎉";
+                statusText.style.color = "green";
+
+                document.getElementById("proposalDesc").value = "";
+                document.getElementById("proposalAmount").value = "";
+                document.getElementById("proposalRecipient").value = "";
+            } catch (error) {
+                console.error("การสร้างคำขอล้มเหลว:", error);
+                statusText.innerText = "เกิดข้อผิดพลาด หรือคุณกดยกเลิก ❌";
+                statusText.style.color = "red";
+            }
+        });
+
+        document.getElementById("loadProposalsBtn").addEventListener("click", async () => {
+            if (!contract) return;
+
+            const proposalListDiv = document.getElementById("proposalList");
+            proposalListDiv.innerHTML = "กำลังโหลดข้อมูล... ⏳";
+
+            try {
+                const count = await contract.proposalCount();
+                const totalMembers = await contract.totalMembers();
+
+                proposalListDiv.innerHTML = ""; 
+
+                if (count == 0) {
+                    proposalListDiv.innerHTML = "<p>ยังไม่มีคำขอเบิกเงินในระบบค่ะ</p>";
+                    return;
+                }
+
+                for (let i = 0; i < count; i++) {
+                    const proposal = await contract.proposals(i);
+                    const amountEth = ethers.utils.formatEther(proposal.amount);
+                    const status = proposal.executed ? "✅ อนุมัติและโอนเงินแล้ว" : "⏳ กำลังรอโหวต";
+
+                    const cardHtml = `
+                        <div style="border: 1px solid #ddd; padding: 15px; border-radius: 8px; background-color: #f9f9f9;">
+                            <p><strong>รายการที่:</strong> ${proposal.id}</p>
+                            <p><strong>เหตุผล:</strong> ${proposal.description}</p>
+                            <p><strong>จำนวนเงิน:</strong> ${amountEth} ETH</p>
+                            <p><strong>ผู้รับเงิน:</strong> <span style="font-size: 0.8em; word-break: break-all;">${proposal.recipient}</span></p>
+                            <p><strong>คะแนนโหวตปัจจุบัน:</strong> ${proposal.approvalCount} / ${totalMembers} เสียง</p>
+                            <p><strong>สถานะ:</strong> ${status}</p>
+                            
+                            ${!proposal.executed ? `
+                                <div style="margin-top: 10px;">
+                                    <button onclick="voteProposal(${proposal.id})" style="background-color: #4CAF50; color: white; border: 1px solid #388E3C; border-radius: 4px;">👍 โหวตเห็นด้วย</button>
+                                    <button onclick="checkWhoNotVoted(${proposal.id})" style="background-color: #2196F3; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; margin-left: 5px;">🔍 เช็คคนยังไม่โหวต</button>
+                                    <button onclick="executeProposal(${proposal.id})" style="background-color: #008CBA; color: white; border: 1px solid #007B9E; border-radius: 4px;">💰 ดำเนินการเบิกเงิน</button>
+                                </div>
+                            ` : ""}
+
+                            ${!proposal.executed && !proposal.canceled ? `
+                                <div style="margin-top: 15px; border-top: 1px dashed #ccc; padding-top: 10px;">
+                                    <button onclick="editProposalPrompt(${proposal.id})" style="background-color: #FFC107; color: #333; border: 1px solid #FFB300; border-radius: 4px; padding: 6px 10px; cursor: pointer; font-size: 0.9em;">
+                                        ✏️ แก้ไขคำขอ
+                                    </button>
+                                    <button onclick="deleteProposal(${proposal.id})" style="background-color: #f44336; color: white; border: 1px solid #d32f2f; border-radius: 4px; padding: 6px 10px; cursor: pointer; margin-left: 5px; font-size: 0.9em;">
+                                        🗑️ ลบคำขอ
+                                    </button>
+                                </div>
+                            ` : ""}
+                        </div>
+                    `;
+                    proposalListDiv.innerHTML += cardHtml;
+                }
+            } catch (error) {
+                console.error("โหลดข้อมูลล้มเหลว:", error);
+                proposalListDiv.innerHTML = "<p style='color:red;'>เกิดข้อผิดพลาดในการโหลดข้อมูล ❌</p>";
+            }
+        });
+
+        window.voteProposal = async function (id) {
+            try {
+                const tx = await contract.approveProposal(id);
+                alert("กำลังส่งคะแนนโหวต... กรุณารอสักครู่เพื่อให้บล็อกเชนยืนยันค่ะ ⏳");
+                await tx.wait();
+                alert("โหวตสำเร็จแล้ว! 🎉");
+                document.getElementById("loadProposalsBtn").click(); 
+            } catch (error) {
+                console.error(error);
+                alert("การโหวตล้มเหลว (คุณอาจจะเคยโหวตรายการนี้ไปแล้ว หรือไม่ได้เป็นสมาชิกค่ะ) ❌");
+            }
+        };
+
+        window.executeProposal = async function (id) {
+            try {
+                const tx = await contract.executeProposal(id);
+                alert("กำลังดำเนินการประมวลผลการเบิกเงิน... ⏳");
+                await tx.wait();
+                alert("เบิกเงินสำเร็จ! โอนเงินไปยังผู้รับเรียบร้อยแล้วค่ะ 🎉");
+                document.getElementById("loadProposalsBtn").click(); 
+                fetchContractData(); 
+            } catch (error) {
+                console.error(error);
+                alert("ไม่สามารถเบิกเงินได้ (คะแนนโหวตอาจจะยังไม่ถึง 80% หรือเงินในกองกลางไม่พอค่ะ) ❌");
+            }
+        };
+
+        window.checkWhoNotVoted = async function (proposalId) {
+            try {
+                alert(`กำลังตรวจสอบข้อมูลผู้โหวตของคำขอที่ #${proposalId} กรุณารอสักครู่ค่ะ...`);
+                
+                const allMembers = await contract.getAllMembers();
+                let votedList = [];
+                let pendingList = [];
+
+                for (let i = 0; i < allMembers.length; i++) {
+                    const memberAddress = allMembers[i];
+                    const hasVoted = await contract.checkVoteStatus(proposalId, memberAddress);
+                    const shortAddress = memberAddress.substring(0, 6) + "..." + memberAddress.substring(memberAddress.length - 4);
+
+                    if (hasVoted) {
+                        votedList.push(shortAddress);
+                    } else {
+                        pendingList.push(shortAddress);
+                    }
+                }
+
+                let resultMessage = `📊 สถานะการโหวตคำขอที่ #${proposalId}\n\n`;
+                resultMessage += `✅ ผู้ที่โหวตอนุมัติแล้ว (${votedList.length} คน):\n`;
+                resultMessage += votedList.length > 0 ? votedList.join('\n') : '- ยังไม่มีผู้โหวต -';
+                resultMessage += `\n\n`;
+                resultMessage += `⏳ ผู้ที่ยังไม่ตัดสินใจ/ยังไม่โหวต (${pendingList.length} คน):\n`;
+                resultMessage += pendingList.length > 0 ? pendingList.join('\n') : '- โหวตครบทุกคนแล้ว -';
+
+                alert(resultMessage);
+            } catch (error) {
+                console.error("เกิดข้อผิดพลาดในการตรวจสอบสถานะโหวต:", error);
+                alert("ไม่สามารถดึงข้อมูลได้ค่ะ โปรดตรวจสอบ Console");
+            }
+        };
+
+        window.editProposalPrompt = async function (proposalId) {
+            try {
+                const newDesc = prompt("กรุณากรอกเหตุผลการเบิกเงินใหม่:");
+                if (!newDesc) return; 
+
+                const newAmount = prompt("กรุณากรอกจำนวนเงินใหม่ (ETH):");
+                if (!newAmount) return;
+
+                const amountInWei = ethers.utils.parseEther(newAmount.toString());
+
+                alert("กำลังส่งคำสั่งแก้ไขข้อมูลไปยัง Blockchain กรุณากดยืนยันใน Wallet...");
+
+                const tx = await contract.editProposal(proposalId, newDesc, amountInWei);
+                await tx.wait(); 
+
+                alert("แก้ไขคำขอสำเร็จแล้วค่ะ!");
+                loadProposals(); 
+            } catch (error) {
+                console.error("เกิดข้อผิดพลาดในการแก้ไขคำขอ:", error);
+                alert("ไม่สามารถแก้ไขได้ โปรดตรวจสอบว่าคุณคือผู้สร้างคำขอนี้ หรือมีคนโหวตไปแล้วหรือไม่");
+            }
+        };
+
+        window.deleteProposal = async function (proposalId) {
+            const confirmDelete = confirm(`บอสแน่ใจนะคะว่าจะลบ (ยกเลิก) คำขอที่ #${proposalId} ?`);
+
+            if (confirmDelete) {
+                try {
+                    alert("กำลังส่งคำสั่งลบไปยัง Blockchain กรุณากดยืนยันใน Wallet...");
+
+                    const tx = await contract.cancelProposal(proposalId);
+                    await tx.wait(); 
+
+                    alert("ลบคำขอออกจากระบบเรียบร้อยแล้วค่ะ!");
+                    loadProposals(); 
+                } catch (error) {
+                    console.error("เกิดข้อผิดพลาดในการลบคำขอ:", error);
+                    alert("ไม่สามารถลบคำขอได้ โปรดตรวจสอบสิทธิ์ของคุณค่ะ");
+                }
+            }
+        };
+
+        document.getElementById("refreshDataBtn").addEventListener("click", fetchContractData);
+    </script>
+</body>
+
+</html>
